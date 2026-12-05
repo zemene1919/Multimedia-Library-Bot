@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>Gather — Multimedia Library</title>
+  <style>
+    :root{font-family:Arial,Helvetica,sans-serif;color:#25243a;background:#f6f7fb;font-synthesis:none;--purple:#6857d8;--muted:#89889a;--line:#e9e9f0}
+    *{box-sizing:border-box}
+    body{margin:0;min-width:320px}
+    button,input,select{font:inherit}
+    button{cursor:pointer}
+    .layout{min-height:100vh}
+    aside{position:fixed;inset:0 auto 0 0;width:230px;padding:27px 18px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column}
+    .brand{display:flex;align-items:center;gap:10px;padding:0 10px;color:#29273e;font-size:21px;font-weight:800}
+    .brand-mark{width:34px;height:34px;border-radius:11px;background:var(--purple);color:#fff;display:grid;place-items:center}
+    .side-label{margin:48px 11px 12px;color:#a09eae;font-size:10px;letter-spacing:1.5px;font-weight:700}
+    nav{display:grid;gap:5px}
+    .nav-button{border:0;border-radius:9px;background:transparent;color:#777789;text-align:left;padding:13px 12px;font-size:13px}
+    .nav-button:hover,.nav-button.active{background:#f0edff;color:#6051ca}
+    .nav-button span{display:inline-block;width:25px;font-size:16px}
+    .side-note{margin-top:auto;border-radius:10px;background:#f7f6fc;padding:14px;color:#777588;font-size:11px;line-height:1.6}
+    main{max-width:1450px;margin-left:230px;padding:0 46px}
+    header{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+    .crumb{color:#9998a8;font-size:12px}.crumb strong{color:#414055;margin-left:8px}
+    .button-primary{border:0;border-radius:8px;background:var(--purple);color:white;padding:11px 15px;font-size:12px;font-weight:700}
+    .button-primary:hover{background:#5847c7}
+    .hero{position:relative;overflow:hidden;margin-top:30px;min-height:245px;padding:37px 39px;border-radius:16px;background:#f0edff}
+    .eyebrow{color:#9997a9;font-size:10px;letter-spacing:1.4px;font-weight:700}
+    h1{max-width:520px;margin:17px 0 9px;font-size:clamp(29px,4vw,40px);letter-spacing:-1.6px}
+    h1 em{color:#7564dc;font-style:normal}
+    .hero p{color:#858397;font-size:13px;margin:0 0 19px}
+    .search{position:relative;z-index:1;display:flex;align-items:center;gap:9px;max-width:420px;padding:0 12px;height:44px;background:white;border-radius:8px}
+    .search span{color:#9692ae;font-size:21px}
+    .search input{width:100%;border:0;outline:0;font-size:12px}
+    .hero-art{position:absolute;right:9%;top:48px;width:160px;height:160px;border-radius:50%;background:linear-gradient(145deg,#ffe6bc,#f9c5c6);display:grid;place-items:center;color:#fff;font-size:52px}
+    .hero-art:after{content:"";position:absolute;inset:-25px;border:1px solid #c8c0f1;border-radius:50%;transform:rotate(-25deg)}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0 35px}
+    .stat{display:block;width:100%;min-width:0;padding:13px 15px;border:1px solid #f0eff4;border-radius:10px;background:#fff;text-align:left;color:inherit;transition:.18s}
+    .stat:hover,.stat:focus-visible{border-color:#bcb3f0;box-shadow:0 4px 14px #6756d414;transform:translateY(-1px);outline:0}
+    .stat strong{display:block;font-size:18px}.stat small{display:block;margin-top:4px;color:#9998a8;font-size:10px}
+    .section-heading,.media-heading{display:flex;align-items:end;justify-content:space-between}
+    h2{margin:7px 0 0;font-size:20px;letter-spacing:-.4px}
+    .text-button{border:0;background:transparent;color:#7161d3;font-size:12px;font-weight:700}
+    .collections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0 31px}
+    .collection{display:flex;align-items:center;gap:11px;min-height:73px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left}
+    .collection:hover{border-color:#bcb3f0}
+    .collection-icon{width:37px;height:37px;display:grid;place-items:center;border-radius:10px;background:#efecff;color:#7161d3;font-size:18px}
+    .collection strong,.collection small{display:block}.collection strong{font-size:12px}.collection small{margin-top:4px;color:#9998a8;font-size:10px}
+    .media-heading{align-items:center;margin-bottom:14px}
+    .media-heading h2{margin:0 0 4px}
+    .media-heading small{color:#9998a8;font-size:10px}
+    .media-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+    .card{min-width:0;border:1px solid var(--line);border-radius:11px;background:#fff;overflow:hidden}
+    .cover{height:130px;margin:9px;border-radius:7px;background:linear-gradient(135deg,#e9e2ff,#d3cbf7);display:grid;place-items:center;position:relative}
+    .cover.music{background:linear-gradient(135deg,#ffe4d8,#f8c7c1)}.cover.videos{background:linear-gradient(135deg,#dcecff,#bcd4f0)}
+    .cover img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;border-radius:7px}
+    .cover-mark{width:53px;height:63px;border-radius:5px;background:#ffffffa8;display:grid;place-items:center;color:#7161d3;font-size:25px}
+    .heart{position:absolute;right:7px;top:7px;width:30px;height:30px;border:0;border-radius:50%;background:#ffffffdb;color:#988fae;font-size:18px}
+    .heart.saved{color:#dc718a}
+    .card-info{padding:2px 12px 13px}.card-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:700}.card-creator{margin-top:5px;color:#9694a3;font-size:10px}
+    .card-footer{display:flex;justify-content:space-between;gap:8px;margin-top:11px;padding-top:9px;border-top:1px solid #f0eff4;color:#aaa8b5;font-size:9px}
+    .card-footer a{color:#7161d3;text-decoration:none;font-size:10px;font-weight:700}
+    .empty{padding:45px 15px;text-align:center;border:1px dashed #dedbe9;border-radius:12px;background:white;color:#9998a8;font-size:12px}
+    .empty h3{margin:0 0 7px;color:#38364c;font-size:16px}
+    footer{display:flex;justify-content:space-between;margin-top:27px;padding:16px 0 22px;border-top:1px solid var(--line);color:#aaa9b6;font-size:10px}
+    dialog{width:min(480px,calc(100% - 24px));padding:24px;border:0;border-radius:14px;box-shadow:0 18px 65px #211d4533}
+    dialog::backdrop{background:#24203870}
+    .dialog-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+    .dialog-heading h2{margin:0;font-size:20px}
+    .close{border:0;background:#f1f0f6;border-radius:50%;width:30px;height:30px;font-size:19px}
+    .form-row{display:grid;gap:6px;margin:13px 0;color:#777588;font-size:11px}
+    .form-row input,.form-row select{height:39px;padding:0 10px;border:1px solid #e8e7ef;border-radius:7px;background:white}
+    .dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+    .secondary{border:1px solid var(--line);border-radius:8px;background:white;padding:10px 14px;color:#777588;font-size:12px}
+    .toast{position:fixed;left:50%;bottom:22px;z-index:3;transform:translate(-50%,20px);padding:11px 16px;border-radius:9px;background:#2e2b42;color:#fff;font-size:12px;opacity:0;transition:.2s}
+    .toast.show{transform:translate(-50%,0);opacity:1}
+    .stats .stat small:after{content:"  ↗";color:#8273dd}
+    .stats .storage-stat small:after{content:"  ⓘ";color:#8273dd}
+    #requests-view{max-width:760px;margin:35px auto}
+    .request-intro{margin:8px 0 22px;color:#89889a;font-size:13px;line-height:1.6}
+    .request-form,.request-card{padding:20px;border:1px solid var(--line);border-radius:11px;background:#fff}
+    .request-form textarea{min-height:110px;padding:11px;border:1px solid #e8e7ef;border-radius:7px;resize:vertical;font:inherit;font-size:12px}
+    .request-list{display:grid;gap:10px;margin-top:24px}
+    .request-card strong{font-size:13px}.request-card p{color:#858397;font-size:12px;line-height:1.6;white-space:pre-wrap}
+    .request-card small{color:#aaa8b5;font-size:10px}
+    .request-heading{display:flex;justify-content:space-between;gap:12px}
+    .request-status{height:max-content;padding:5px 8px;border-radius:20px;background:#fff4df;color:#a77424;font-size:10px}
+    #library-view[hidden],#requests-view[hidden]{display:none}
+    .cover-preview{display:none;max-width:100%;max-height:90px;border-radius:6px;object-fit:cover}
+    .auth-dialog{width:min(440px,calc(100% - 24px))}
+    .auth-dialog .intro{color:#88879a;font-size:12px;line-height:1.6}
+    .auth-status{min-height:16px;color:#b24c5a;font-size:11px}
+    .storage-dialog{width:min(420px,calc(100% - 24px))}
+    @media(max-width:1000px){main{padding:0 27px}.media-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.hero-art{right:5%}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:720px){aside{width:62px;padding:20px 8px}.brand{padding:0 5px}.brand>span:last-child,.side-label,.side-note{display:none}.nav-button{padding:12px 8px;text-align:center;font-size:0}.nav-button span{width:auto;font-size:17px}main{margin-left:62px;padding:0 15px}.hero{padding:28px 22px}.hero-art{right:-55px;opacity:.5;width:130px;height:130px}.stats{gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}.stat{min-width:100px;padding:11px}.collections{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.media-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.cover{height:110px}}
+    @media(max-width:420px){main{padding:0 10px}.hero{padding:24px 17px}.hero p{max-width:235px;line-height:1.5}.hero-art{right:-90px}.collections{grid-template-columns:1fr 1fr}.collection{padding:9px;gap:7px}.collection-icon{width:31px;height:31px}.collection small{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stat small{font-size:9px}footer{gap:8px;font-size:9px}}
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <div class="brand"><span class="brand-mark">g.</span><span>gather.</span></div>
+      <div class="side-label">YOUR LIBRARY</div>
+      <nav aria-label="Library categories">
+        <button class="nav-button active" data-view="all"><span>◫</span>Discover</button>
+        <button class="nav-button" data-view="books"><span>▤</span>Books</button>
+        <button class="nav-button" data-view="music"><span>♫</span>Music</button>
+        <button class="nav-button" data-view="videos"><span>▷</span>Videos</button>
+        <button class="nav-button" data-view="favorites"><span>♡</span>Favorites</button>
+        <button class="nav-button" data-view="requests"><span>✉</span>Requests</button>
+      </nav>
+      <div class="side-note">✦ &nbsp;Your personal media space<br>Little things, all in one place.</div>
+    </aside>
+
+    <main>
+      <header>
+        <div class="crumb">Library <strong id="view-label">/ Discover</strong></div>
+        <button class="button-primary" id="open-upload">＋ Add to library</button>
+      </header>
+
+      <div id="library-view">
+      <section class="hero">
+        <div class="eyebrow">YOUR PERSONAL MEDIA SPACE</div>
+        <h1>Find a little <em>inspiration.</em></h1>
+        <p>Books to get lost in, music to keep, and videos worth coming back to.</p>
+        <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search your library..." aria-label="Search your library"></label>
+        <div class="hero-art" aria-hidden="true">♫</div>
+      </section>
+
+      <section class="stats" aria-label="Library totals">
+        <button class="stat" data-stat-view="books"><strong id="books-count">0</strong><small>Books & documents</small></button>
+        <button class="stat" data-stat-view="music"><strong id="music-count">0</strong><small>Audio tracks</small></button>
+        <button class="stat" data-stat-view="videos"><strong id="videos-count">0</strong><small>Videos</small></button>
+        <button class="stat storage-stat" id="storage-stat" type="button"><strong id="storage-total">0 B</strong><small>Storage used</small></button>
+      </section>
+
+      <section>
+        <div class="section-heading">
+          <div><div class="eyebrow">A GOOD PLACE TO START</div><h2>Explore your library</h2></div>
+          <button class="text-button" id="new-collection">＋ New collection</button>
+        </div>
+        <div class="collections" id="collections"></div>
+      </section>
+
+      <section>
+        <div class="media-heading"><div><h2 id="media-heading">Recently added</h2><small id="result-count">0 items</small></div></div>
+        <div class="media-grid" id="media-grid"></div>
+        <div class="empty" id="empty"><h3>Your library is waiting.</h3>Add a file you love to get started.</div>
+      </section>
+      </div>
+      <section id="requests-view" hidden>
+        <div class="eyebrow">HELP GROW THE LIBRARY</div>
+        <h2>Request a book, track, or video</h2>
+        <p class="request-intro">Tell us what you would like added. Your requests and comments are visible only to you here and can be reviewed by the library administrator.</p>
+        <form class="request-form" id="request-form">
+          <label class="form-row">What should we look for?<input name="title" maxlength="120" required placeholder="Title, artist, album, or topic"></label>
+          <label class="form-row">Category<select name="category"><option value="books">Book or document</option><option value="music">Music or audio</option><option value="videos">Video</option><option value="other">Other</option></select></label>
+          <label class="form-row">Comment or details<textarea name="details" maxlength="1000" required placeholder="Add the author, artist, version, or any other helpful details..."></textarea></label>
+          <button class="button-primary" type="submit">Send request</button>
+        </form>
+        <div class="media-heading" style="margin-top:30px"><div><h2>Your requests</h2><small id="request-count">0 requests</small></div></div>
+        <div class="request-list" id="request-list"></div>
+      </section>
+      <footer><span>Made for the things you want to keep.</span><span>GATHER · LOCAL LIBRARY</span></footer>
+    </main>
+  </div>
+
+  <dialog id="upload-dialog">
+    <form id="upload-form">
+      <div class="dialog-heading"><h2>Add to your library</h2><button class="close" type="button" data-close="upload-dialog" aria-label="Close">×</button></div>
+      <label class="form-row">Title<input name="title" maxlength="100" required placeholder="Name of the item"></label>
+      <label class="form-row">Author / artist<input name="creator" maxlength="80" required placeholder="Who made it?"></label>
+      <label class="form-row">Category<select name="category"><option value="books">Books</option><option value="music">Music</option><option value="videos">Videos</option></select></label>
+      <label class="form-row">Collection<select name="collection" id="upload-collection" required></select></label>
+      <label class="form-row">Choose a file<input name="file" type="file" required></label>
+      <label class="form-row">Cover photo (optional)<input name="cover" id="cover-input" type="file" accept="image/png,image/jpeg,image/webp"><img class="cover-preview" id="cover-preview" alt="Cover preview"></label>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close="upload-dialog">Cancel</button><button class="button-primary" type="submit">Add item</button></div>
+    </form>
+  </dialog>
+  <dialog class="auth-dialog" id="auth-dialog">
+    <div class="dialog-heading"><h2>Welcome to Gather</h2></div>
+    <p class="intro">Enter your email and we’ll send you a one-time code to access the library.</p>
+    <form id="email-form">
+      <label class="form-row">Email address<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <div class="auth-status" id="email-status" role="alert"></div>
+      <div class="dialog-actions"><button class="button-primary" type="submit">Send verification code</button></div>
+    </form>
+    <form id="code-form" hidden>
+      <label class="form-row">Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="6-digit code"></label>
+      <div class="auth-status" id="code-status" role="alert"></div>
+      <div class="dialog-actions"><button class="secondary" type="button" id="change-email">Change email</button><button class="button-primary" type="submit">Verify and continue</button></div>
+    </form>
+  </dialog>
+  <dialog class="storage-dialog" id="storage-dialog">
+    <div class="dialog-heading"><h2>Storage usage</h2><button class="close" type="button" data-close="storage-dialog" aria-label="Close">×</button></div>
+    <p id="storage-details"></p>
+    <small id="storage-breakdown"></small>
+  </dialog>
+
+  <dialog id="collection-dialog">
+    <form id="collection-form">
+      <div class="dialog-heading"><h2>New collection</h2><button class="close" type="button" data-close="collection-dialog" aria-label="Close">×</button></div>
+      <label class="form-row">Collection name<input name="name" maxlength="50" required placeholder="e.g. Weekend reading"></label>
+      <label class="form-row">Category<select name="category"><option value="books">Books</option><option value="music">Music</option><option value="videos">Videos</option></select></label>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close="collection-dialog">Cancel</button><button class="button-primary" type="submit">Create</button></div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="library.js" defer></script>
+</body>
+</html>
