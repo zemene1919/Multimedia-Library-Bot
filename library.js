@@ -9,7 +9,6 @@ let activeView = "all";
 let activeCollection = null;
 let searchTerm = "";
 let toastTimer;
-let currentEmail = "";
 let libraryStats = { books: 0, music: 0, videos: 0, totalBytes: 0 };
 
 const categoryNames = { books: "Books", music: "Music", videos: "Videos" };
@@ -69,7 +68,7 @@ function render() {
   if (activeCollection) shown = shown.filter(item => item.collectionId === activeCollection);
   if (searchTerm) {
     shown = shown.filter(item =>
-      `${item.title} ${item.creator} ${item.filename}`.toLowerCase().includes(searchTerm)
+      `${item.title} ${item.creator} ${item.filename} ${item.description || ""}`.toLowerCase().includes(searchTerm)
     );
   }
 
@@ -89,7 +88,8 @@ function render() {
       <div class="card-info">
         <div class="card-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
         <div class="card-creator">${escapeHtml(item.creator)}</div>
-        <div class="card-footer"><span>${escapeHtml(item.filename)}</span><a href="${item.url}" download="${escapeHtml(item.filename)}">Download ↓</a></div>
+      <div class="card-footer"><span>${escapeHtml(item.filename)}</span><a href="${item.url}" download="${escapeHtml(item.filename)}">Download ↓</a></div>
+      ${item.category === "books" ? `<button class="details-button" type="button" data-details="${escapeHtml(item.id)}">Book Details</button>` : ""}
       </div>
     </article>`;
   }).join("");
@@ -170,6 +170,17 @@ document.querySelector("#search").addEventListener("input", event => {
 });
 
 grid.addEventListener("click", event => {
+  const detailsButton = event.target.closest("[data-details]");
+  if (detailsButton) {
+    const item = items.find(entry => entry.id === detailsButton.dataset.details);
+    if (!item) return;
+    document.querySelector("#book-details-title").textContent = item.title;
+    document.querySelector("#book-details-author").textContent = item.creator;
+    document.querySelector("#book-details-collection").textContent = item.collectionName || "Books";
+    document.querySelector("#book-details-description").textContent = item.description || "No description has been added for this book yet.";
+    document.querySelector("#book-details-dialog").showModal();
+    return;
+  }
   const button = event.target.closest("[data-favorite]");
   if (!button) return;
   const id = button.dataset.favorite;
@@ -181,6 +192,7 @@ grid.addEventListener("click", event => {
 
 function updateUploadCollections() {
   const category = document.querySelector("#upload-form [name=category]").value;
+  document.querySelector("#book-description-row").hidden = category !== "books";
   const choices = collections.filter(collection => collection.category === category);
   document.querySelector("#upload-collection").innerHTML = choices.map(collection =>
     `<option value="${collection.id}">${escapeHtml(collection.name)}</option>`
@@ -223,69 +235,6 @@ document.querySelectorAll("[data-close]").forEach(button =>
     document.querySelector(`#${button.dataset.close}`).close()
   )
 );
-
-let authEmail = "";
-const authDialog = document.querySelector("#auth-dialog");
-
-function showAuthDialog() {
-  if (!authDialog.open) authDialog.showModal();
-}
-
-authDialog.addEventListener("cancel", event => event.preventDefault());
-
-document.querySelector("#email-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const submitButton = event.currentTarget.querySelector("[type=submit]");
-  const status = document.querySelector("#email-status");
-  authEmail = new FormData(event.currentTarget).get("email").trim().toLowerCase();
-  status.textContent = "";
-  submitButton.disabled = true;
-  try {
-    const result = await apiRequest("/api/auth/send-code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: authEmail })
-    });
-    document.querySelector("#email-form").hidden = true;
-    document.querySelector("#code-form").hidden = false;
-    document.querySelector("#code-status").textContent = result.message;
-    document.querySelector('#code-form [name="code"]').focus();
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    submitButton.disabled = false;
-  }
-});
-
-document.querySelector("#change-email").addEventListener("click", () => {
-  document.querySelector("#code-form").hidden = true;
-  document.querySelector("#email-form").hidden = false;
-  document.querySelector("#code-status").textContent = "";
-});
-
-document.querySelector("#code-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const submitButton = event.currentTarget.querySelector("[type=submit]");
-  const status = document.querySelector("#code-status");
-  const code = new FormData(event.currentTarget).get("code").trim();
-  status.textContent = "";
-  submitButton.disabled = true;
-  try {
-    await apiRequest("/api/auth/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: authEmail, code })
-    });
-    currentEmail = authEmail;
-    authDialog.close();
-    await loadLibrary();
-    notify(`Signed in as ${currentEmail}.`);
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    submitButton.disabled = false;
-  }
-});
 
 document.querySelector("#request-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -368,6 +317,7 @@ document.querySelector("#upload-form").addEventListener("submit", async event =>
         title: form.get("title"),
         creator: form.get("creator"),
         category: form.get("category"),
+        description: form.get("category") === "books" ? String(form.get("description") || "").trim() : "",
         collectionId: form.get("collection"),
         filename: file.name,
         mimeType: file.type || fallbackTypes[extension] || "",
@@ -416,14 +366,4 @@ document.querySelector("#collection-form").addEventListener("submit", async even
 
 updateUploadCollections();
 render();
-apiRequest("/api/session").then(session => {
-  if (session.authenticated) {
-    currentEmail = session.email;
-    loadLibrary();
-  } else {
-    showAuthDialog();
-  }
-}).catch(error => {
-  showAuthDialog();
-  notify(error.message);
-});
+loadLibrary();

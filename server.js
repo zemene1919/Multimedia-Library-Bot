@@ -2,14 +2,18 @@ const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { promisify } = require("node:util");
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, "data");
 const DATA_FILE = path.join(DATA_DIR, "library.json");
 const UPLOAD_DIR = path.join(ROOT, "uploads");
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILE_BYTES = 500 * 1024 * 1024;
 const MAX_REQUEST_BYTES = Math.ceil((MAX_FILE_BYTES + 2 * 1024 * 1024) * 4 / 3) + 128_000;
+const SESSION_COOKIE = "media_session";
+const sessions = new Map();
+const scryptAsync = promisify(crypto.scrypt);
 
 const defaultCatalogs = [
   { id: "books", name: "Books", category: "books", description: "Reading and documents." },
@@ -49,6 +53,10 @@ const responseTypes = {
 };
 const writeLimits = new Map();
 let writeQueue = Promise.resolve();
+
+function createInitialLibrary() {
+  return { catalogs: defaultCatalogs, media: [], requests: [], users: [], pendingMedia: [] };
+}
 
 function sendJson(res, status, value) {
   res.writeHead(status, {
@@ -114,7 +122,7 @@ async function readLibrary() {
   try {
     const contents = await fs.readFile(DATA_FILE, "utf8");
     if (!contents.trim()) {
-      const initial = { catalogs: defaultCatalogs, media: [], requests: [] };
+      const initial = createInitialLibrary();
       await fs.writeFile(DATA_FILE, `${JSON.stringify(initial, null, 2)}\n`, "utf8");
       return initial;
     }
@@ -123,25 +131,69 @@ async function readLibrary() {
       throw new Error("Library data must contain catalogs and media arrays.");
     }
     if (!Array.isArray(library.requests)) library.requests = [];
+    if (!Array.isArray(library.users)) library.users = [];
+    if (!Array.isArray(library.pendingMedia)) library.pendingMedia = [];
     return library;
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     await fs.mkdir(DATA_DIR, { recursive: true });
-    const initial = { catalogs: defaultCatalogs, media: [], requests: [] };
+    const initial = createInitialLibrary();
     await fs.writeFile(DATA_FILE, `${JSON.stringify(initial, null, 2)}\n`, "utf8");
     return initial;
   }
 }
 
-function getGuestId(req, res) {
-  const cookies = req.headers.cookie || "";
-  const guestMatch = cookies.match(/(?:^|;\s*)gather_guest=([a-f0-9]{64})(?:;|$)/i);
-  if (guestMatch) return guestMatch[1];
+function getSession(req) {
+  const cookie = req.headers.cookie || "";
+  const match = cookie.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([a-f0-9]{64})(?:;|$)`, "i"));
+  return match ? sessions.get(match[1]) : null;
+}
 
-  const guestId = crypto.randomBytes(32).toString("hex");
+function setSession(res, user) {
+  const token = crypto.randomBytes(32).toString("hex");
+  sessions.set(token, { id: user.id, email: user.email, role: user.role });
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  res.setHeader("Set-Cookie", `gather_guest=${guestId}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${secure}`);
-  return guestId;
+  res.setHeader("Set-Cookie", `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${secure}`);
+}
+
+function clearSession(req, res) {
+  const cookie = req.headers.cookie || "";
+  const match = cookie.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([a-f0-9]{64})(?:;|$)`, "i"));
+  if (match) sessions.delete(match[1]);
+  res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
+function requireSession(req, res, roles) {
+  const session = getSession(req);
+  if (!session) {
+    sendJson(res, 401, { error: "Sign in to continue." });
+    return null;
+  }
+  if (roles && !roles.includes(session.role)) {
+    sendJson(res, 403, { error: "You do not have permission to do that." });
+    return null;
+  }
+  return session;
+}
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derivedKey = await scryptAsync(password, salt, 64);
+  return { salt, hash: derivedKey.toString("hex") };
+}
+
+async function verifyPassword(password, salt, hash) {
+  const derivedKey = await scryptAsync(password, salt, 64);
+  const expected = Buffer.from(hash, "hex");
+  return expected.length === derivedKey.length && crypto.timingSafeEqual(expected, derivedKey);
+}
+
+async function unlinkIfPresent(filePath) {
+  try {
+    await fs.unlink(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
 }
 
 function updateLibrary(update) {
@@ -161,6 +213,15 @@ function validateUpload(body) {
   const title = cleanText(body.title, 100);
   const creator = cleanText(body.creator, 80);
   const category = cleanText(body.category, 20);
+  const description = category === "books" ? cleanText(body.description, 1000) : "";
+  const genre = cleanText(body.genre, 80);
+  const language = cleanText(body.language, 80);
+  const pageCount = category === "books" && Number.isInteger(Number(body.pageCount)) && Number(body.pageCount) > 0
+    ? Number(body.pageCount)
+    : null;
+  const album = category === "music" ? cleanText(body.album, 100) : "";
+  const duration = ["music", "videos"].includes(category) ? cleanText(body.duration, 40) : "";
+  const resolution = category === "videos" ? cleanText(body.resolution, 40) : "";
   const collectionId = cleanText(body.collectionId, 100);
   const originalName = cleanText(body.filename, 180);
   const mimeType = cleanText(body.mimeType, 100).toLowerCase();
@@ -187,7 +248,7 @@ function validateUpload(body) {
 
   const file = Buffer.from(encoded, "base64");
   if (!file.length || file.length > MAX_FILE_BYTES || file.toString("base64") !== encoded) {
-    throw Object.assign(new Error("Files must be between 1 byte and 10 MB."), { status: 413 });
+    throw Object.assign(new Error("Files must be between 1 byte and 500 MB."), { status: 413 });
   }
 
   let cover = null;
@@ -210,20 +271,40 @@ function validateUpload(body) {
     cover = { mimeType: coverMimeType, extension: coverExtension, file: coverFile };
   }
 
-  return { title, creator, category, collectionId, originalName, extension, mimeType, file, cover };
+  return {
+    title, creator, category, description, genre, language, pageCount,
+    album, duration, resolution, collectionId, originalName, extension, mimeType, file, cover
+  };
 }
 
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/session") {
-    getGuestId(req, res);
-    sendJson(res, 200, { ready: true });
+    const session = getSession(req);
+    if (!session) {
+      sendJson(res, 200, { authenticated: false });
+      return true;
+    }
+    const library = await readLibrary();
+    const user = library.users.find(item => item.id === session.id);
+    if (!user) {
+      clearSession(req, res);
+      sendJson(res, 200, { authenticated: false });
+      return true;
+    }
+    sendJson(res, 200, {
+      authenticated: true,
+      user: { id: user.id, email: user.email, role: user.role, verified: true }
+    });
     return true;
   }
 
   if (req.method === "GET" && url.pathname === "/api/requests") {
-    const guestId = getGuestId(req, res);
+    const session = requireSession(req, res);
+    if (!session) return true;
     const library = await readLibrary();
-    const requests = library.requests.filter(item => item.requesterId === guestId);
+    const requests = session.role === "admin"
+      ? library.requests
+      : library.requests.filter(item => item.requesterId === session.id);
     sendJson(res, 200, { requests });
     return true;
   }
@@ -248,14 +329,83 @@ async function handleApi(req, res, url) {
     return true;
   }
 
-  if (req.method === "POST" && url.pathname.startsWith("/api/")) {
+  if (req.method === "GET" && url.pathname === "/api/admin/review") {
+    if (!requireSession(req, res, ["admin"])) return true;
+    const library = await readLibrary();
+    sendJson(res, 200, {
+      requests: library.requests,
+      pendingMedia: library.pendingMedia,
+      users: library.users.map(({ passwordHash, passwordSalt, ...user }) => ({ ...user, verified: true }))
+    });
+    return true;
+  }
+
+  if (["POST", "PATCH"].includes(req.method) && url.pathname.startsWith("/api/")) {
     if (isRateLimited(req)) {
       sendJson(res, 429, { error: "Too many changes. Try again in a minute." });
       return true;
     }
 
+    if (req.method === "POST" && url.pathname === "/api/auth/register") {
+      const body = await readJson(req);
+      const email = cleanText(body.email, 254).toLowerCase();
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!email || !email.includes("@") || password.length < 8 || password.length > 128) {
+        sendJson(res, 400, { error: "Enter a valid email and a password of at least 8 characters." });
+        return true;
+      }
+      const library = await readLibrary();
+      if (library.users.some(user => user.email === email)) {
+        sendJson(res, 409, { error: "An account with this email already exists." });
+        return true;
+      }
+      const passwordData = await hashPassword(password);
+      const user = await updateLibrary(current => {
+        const created = {
+          id: crypto.randomUUID(),
+          email,
+          passwordHash: passwordData.hash,
+          passwordSalt: passwordData.salt,
+          role: current.users.length === 0 ? "admin" : "user",
+          createdAt: new Date().toISOString()
+        };
+        current.users.push(created);
+        return created;
+      });
+      setSession(res, user);
+      sendJson(res, 201, {
+        user: { id: user.id, email: user.email, role: user.role, verified: true }
+      });
+      return true;
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/auth/login") {
+      const body = await readJson(req);
+      const email = cleanText(body.email, 254).toLowerCase();
+      const password = typeof body.password === "string" ? body.password : "";
+      const library = await readLibrary();
+      const user = library.users.find(item => item.email === email);
+      if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
+        sendJson(res, 401, { error: "Email or password is incorrect." });
+        return true;
+      }
+      setSession(res, user);
+      sendJson(res, 200, {
+        user: { id: user.id, email: user.email, role: user.role, verified: true }
+      });
+      return true;
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+      clearSession(req, res);
+      sendJson(res, 200, { authenticated: false });
+      return true;
+    }
+
     if (url.pathname === "/api/requests") {
       const body = await readJson(req);
+      const session = requireSession(req, res);
+      if (!session) return true;
       const title = cleanText(body.title, 120);
       const category = cleanText(body.category, 20);
       const details = cleanText(body.details, 1000);
@@ -269,6 +419,7 @@ async function handleApi(req, res, url) {
           title,
           category,
           details,
+          requesterId: session.id,
           requesterEmail: session.email,
           status: "Pending",
           createdAt: new Date().toISOString()
@@ -281,6 +432,7 @@ async function handleApi(req, res, url) {
     }
 
     if (url.pathname === "/api/catalogs") {
+      if (!requireSession(req, res, ["admin"])) return true;
       const body = await readJson(req);
       const name = cleanText(body.name, 50);
       const category = cleanText(body.category, 20);
@@ -310,6 +462,8 @@ async function handleApi(req, res, url) {
     }
 
     if (url.pathname === "/api/media") {
+      const session = requireSession(req, res, ["contributor", "admin"]);
+      if (!session) return true;
       const body = await readJson(req);
       const upload = validateUpload(body);
       const mediaId = crypto.randomUUID();
@@ -335,6 +489,13 @@ async function handleApi(req, res, url) {
           title: upload.title,
           creator: upload.creator,
           category: upload.category,
+          description: upload.description,
+          genre: upload.genre,
+          language: upload.language,
+          pageCount: upload.pageCount,
+          album: upload.album,
+          duration: upload.duration,
+          resolution: upload.resolution,
           collectionId: collection.id,
           collectionName: collection.name,
           filename: upload.originalName,
@@ -345,10 +506,94 @@ async function handleApi(req, res, url) {
           addedAt: new Date().toISOString(),
           url: `/files/${storedName}`
         };
-        library.media.unshift(saved);
+        if (session.role === "admin") {
+          library.media.unshift(saved);
+        } else {
+          library.pendingMedia.unshift({
+            ...saved,
+            status: "Pending",
+            submittedBy: session.id,
+            submittedEmail: session.email,
+            submittedAt: new Date().toISOString()
+          });
+        }
         return saved;
       });
-      sendJson(res, 201, { media: item });
+      sendJson(res, 201, {
+        media: item,
+        pending: session.role === "contributor"
+      });
+      return true;
+    }
+
+    const requestMatch = url.pathname.match(/^\/api\/admin\/requests\/([0-9a-f-]{36})$/i);
+    if (req.method === "PATCH" && requestMatch) {
+      if (!requireSession(req, res, ["admin"])) return true;
+      const body = await readJson(req);
+      const status = cleanText(body.status, 20);
+      if (!["Pending", "Approved", "Rejected", "Fulfilled"].includes(status)) {
+        sendJson(res, 400, { error: "Choose a valid request status." });
+        return true;
+      }
+      const requestItem = await updateLibrary(library => {
+        const request = library.requests.find(item => item.id === requestMatch[1]);
+        if (!request) throw Object.assign(new Error("Request not found."), { status: 404 });
+        request.status = status;
+        return request;
+      });
+      sendJson(res, 200, { request: requestItem });
+      return true;
+    }
+
+    const uploadMatch = url.pathname.match(/^\/api\/admin\/uploads\/([0-9a-f-]{36})$/i);
+    if (req.method === "PATCH" && uploadMatch) {
+      if (!requireSession(req, res, ["admin"])) return true;
+      const body = await readJson(req);
+      const action = cleanText(body.action, 10).toLowerCase();
+      if (!["approve", "reject"].includes(action)) {
+        sendJson(res, 400, { error: "Choose approve or reject." });
+        return true;
+      }
+      const upload = await updateLibrary(async library => {
+        const index = library.pendingMedia.findIndex(item => item.id === uploadMatch[1]);
+        if (index === -1) throw Object.assign(new Error("Pending upload not found."), { status: 404 });
+        const pending = library.pendingMedia[index];
+        if (action === "approve") {
+          const { status, submittedBy, submittedEmail, submittedAt, ...media } = pending;
+          library.pendingMedia.splice(index, 1);
+          library.media.unshift(media);
+          return { action, media };
+        }
+        library.pendingMedia.splice(index, 1);
+        await unlinkIfPresent(path.join(UPLOAD_DIR, path.basename(pending.url)));
+        if (pending.coverUrl) {
+          await unlinkIfPresent(path.join(UPLOAD_DIR, path.basename(pending.coverUrl)));
+        }
+        return { action };
+      });
+      sendJson(res, 200, upload);
+      return true;
+    }
+
+    const userMatch = url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})$/i);
+    if (req.method === "PATCH" && userMatch) {
+      if (!requireSession(req, res, ["admin"])) return true;
+      const body = await readJson(req);
+      const role = cleanText(body.role, 20);
+      if (!["user", "contributor", "admin"].includes(role)) {
+        sendJson(res, 400, { error: "Choose a valid role." });
+        return true;
+      }
+      const updated = await updateLibrary(library => {
+        const user = library.users.find(item => item.id === userMatch[1]);
+        if (!user) throw Object.assign(new Error("User not found."), { status: 404 });
+        user.role = role;
+        return { id: user.id, email: user.email, role: user.role, verified: true };
+      });
+      for (const session of sessions.values()) {
+        if (session.id === updated.id) session.role = updated.role;
+      }
+      sendJson(res, 200, { user: updated });
       return true;
     }
 
@@ -447,10 +692,6 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     if (await handleApi(req, res, url)) return;
-    if ((url.pathname.startsWith("/files/") || url.pathname.startsWith("/covers/")) && !getSession(req)) {
-      sendJson(res, 401, { error: "Verify your email to access library files." });
-      return;
-    }
     if (req.method !== "GET" && req.method !== "HEAD") {
       sendJson(res, 405, { error: "Method not allowed." });
       return;
