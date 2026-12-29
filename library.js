@@ -10,15 +10,43 @@ let activeCollection = null;
 let searchTerm = "";
 let toastTimer;
 let libraryStats = { books: 0, music: 0, videos: 0, totalBytes: 0 };
+let currentUser = null;
+let authMode = "login";
 
 const categoryNames = { books: "Books", music: "Music", videos: "Videos" };
 const grid = document.querySelector("#media-grid");
 
 async function apiRequest(url, options) {
-  const response = await fetch(url, options);
+  const response = await fetch(`http://localhost:3000${url}`, options);
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "The server request failed.");
   return result;
+}
+
+async function loadSession() {
+  try {
+    const result = await apiRequest("/api/session");
+    currentUser = result.authenticated ? result.user : null;
+    const accountButton = document.querySelector("#account-button");
+    accountButton.textContent = currentUser
+      ? `${currentUser.email} · ${currentUser.role}`
+      : "Sign in";
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+function showAuth(mode = "login") {
+  authMode = mode;
+  const register = mode === "register";
+  document.querySelector("#auth-title").textContent = register ? "Create account" : "Sign in";
+  document.querySelector("#auth-submit").textContent = register ? "Create account" : "Sign in";
+  document.querySelector("#auth-switch-text").textContent = register
+    ? "Already have an account?"
+    : "New to Media Library?";
+  document.querySelector("#auth-switch").textContent = register ? "Sign in" : "Create account";
+  document.querySelector("#auth-status").textContent = "";
+  document.querySelector("#auth-dialog").showModal();
 }
 
 async function loadLibrary() {
@@ -193,6 +221,15 @@ grid.addEventListener("click", event => {
 function updateUploadCollections() {
   const category = document.querySelector("#upload-form [name=category]").value;
   document.querySelector("#book-description-row").hidden = category !== "books";
+  document.querySelector("#book-genre-row").hidden = category !== "books";
+  document.querySelector("#book-language-row").hidden = category !== "books";
+  document.querySelector("#book-pages-row").hidden = category !== "books";
+  document.querySelector("#music-album-row").hidden = category !== "music";
+  document.querySelector("#music-duration-row").hidden = category !== "music";
+  document.querySelector("#video-duration-row").hidden = category !== "videos";
+  document.querySelector("#video-resolution-row").hidden = category !== "videos";
+  document.querySelector("#creator-label").textContent =
+    category === "books" ? "Author" : category === "music" ? "Artist" : "Creator";
   const choices = collections.filter(collection => collection.category === category);
   document.querySelector("#upload-collection").innerHTML = choices.map(collection =>
     `<option value="${collection.id}">${escapeHtml(collection.name)}</option>`
@@ -226,6 +263,49 @@ function openUpload() {
 }
 
 document.querySelector("#open-upload").addEventListener("click", openUpload);
+document.querySelector("#account-button").addEventListener("click", async () => {
+  if (!currentUser) {
+    showAuth();
+    return;
+  }
+  try {
+    await apiRequest("/api/auth/logout", { method: "POST" });
+    currentUser = null;
+    document.querySelector("#account-button").textContent = "Sign in";
+    notify("Signed out.");
+  } catch (error) {
+    notify(error.message);
+  }
+});
+document.querySelector("#auth-switch").addEventListener("click", () =>
+  showAuth(authMode === "login" ? "register" : "login")
+);
+document.querySelector("#auth-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const submitButton = event.currentTarget.querySelector("[type=submit]");
+  submitButton.disabled = true;
+  try {
+    const result = await apiRequest(authMode === "login" ? "/api/auth/login" : "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: form.get("email"),
+        password: form.get("password")
+      })
+    });
+    currentUser = result.user;
+    document.querySelector("#account-button").textContent =
+      `${currentUser.email} · ${currentUser.role}`;
+    document.querySelector("#auth-dialog").close();
+    event.currentTarget.reset();
+    notify(authMode === "login" ? "Signed in." : "Account created.");
+  } catch (error) {
+    document.querySelector("#auth-status").textContent = error.message;
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 document.querySelector("#upload-form [name=category]").addEventListener("change", updateUploadCollections);
 document.querySelector("#new-collection").addEventListener("click", () =>
   document.querySelector("#collection-dialog").showModal()
@@ -283,11 +363,6 @@ document.querySelector("#upload-form").addEventListener("submit", async event =>
   const form = new FormData(event.currentTarget);
   const file = form.get("file");
   if (!file || !file.size) return;
-  if (file.size > 10 * 1024 * 1024) {
-    notify("Files must be 10 MB or smaller.");
-    return;
-  }
-
   const submitButton = event.currentTarget.querySelector("[type=submit]");
   submitButton.disabled = true;
   try {
@@ -310,7 +385,7 @@ document.querySelector("#upload-form").addEventListener("submit", async event =>
       mkv: "video/x-matroska", avi: "video/x-msvideo",
       mov: "video/quicktime", webm: "video/webm"
     };
-    await apiRequest("/api/media", {
+    const result = await apiRequest("/api/media", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -318,6 +393,14 @@ document.querySelector("#upload-form").addEventListener("submit", async event =>
         creator: form.get("creator"),
         category: form.get("category"),
         description: form.get("category") === "books" ? String(form.get("description") || "").trim() : "",
+        genre: form.get("category") === "books" ? form.get("genre") : "",
+        language: form.get("category") === "books" ? form.get("language") : "",
+        pageCount: form.get("category") === "books" ? form.get("pageCount") : "",
+        album: form.get("category") === "music" ? form.get("album") : "",
+        duration: form.get("category") === "music"
+          ? form.get("duration")
+          : form.get("category") === "videos" ? form.get("durationVideo") : "",
+        resolution: form.get("category") === "videos" ? form.get("resolution") : "",
         collectionId: form.get("collection"),
         filename: file.name,
         mimeType: file.type || fallbackTypes[extension] || "",
@@ -332,7 +415,7 @@ document.querySelector("#upload-form").addEventListener("submit", async event =>
     activeView = "all";
     activeCollection = null;
     await loadLibrary();
-    notify("Added to your library.");
+    notify(result.pending ? "Upload submitted for administrator approval." : "Added to your library.");
   } catch (error) {
     notify(error.message);
   } finally {
@@ -367,3 +450,4 @@ document.querySelector("#collection-form").addEventListener("submit", async even
 updateUploadCollections();
 render();
 loadLibrary();
+loadSession();
